@@ -417,3 +417,22 @@
   if (!btns[v0]) v0 = 'geral';
   ir(v0, a0 === 'lojista' ? 'lojista' : 'consumidor');
 })();
+
+/* Impressão / PDF: o botão abre a janela de impressão do navegador (escolha "Salvar como PDF") */
+(function () {
+  var b = document.getElementById('print-btn'); if (!b) return;
+  var tituloOriginal = document.title;
+  function rotulo() {
+    var v = document.querySelector('#seg-nav [aria-pressed="true"]'), a = document.querySelector('.d-tab[aria-selected="true"]');
+    return { v: v ? v.textContent.replace(/\s+/g, ' ').trim() : 'Geral', a: a ? a.textContent.trim() : 'Consumidores' };
+  }
+  function antes() {
+    var r = rotulo(), at = (window.DADOS && DADOS.atualizado) ? ' · dados atualizados em ' + DADOS.atualizado : '';
+    var s = document.getElementById('ph-sub'); if (s) s.textContent = 'Painel de dados · ' + r.v + ' · ' + r.a + at;
+    document.title = 'OBVA-Capanema - Painel - ' + r.v + ' - ' + r.a;
+  }
+  function depois() { document.title = tituloOriginal; }
+  window.addEventListener('beforeprint', antes);
+  window.addEventListener('afterprint', depois);
+  b.addEventListener('click', function () { antes(); window.print(); });
+})();

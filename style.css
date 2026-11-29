@@ -373,3 +373,30 @@ button.d-leg-i:hover{border-color:var(--line);color:var(--ink)}
 .apoio-logo img{display:block;width:100%;max-width:460px;height:auto}
 @media (max-width:480px){.apoio-logo{padding:14px 16px}}
 .apoio h2{margin-bottom:18px}
+
+/* BOTÃO PDF + IMPRESSÃO */
+.d-actions{display:flex;align-items:center;gap:10px}
+#print-btn{display:inline-flex;align-items:center;gap:8px}
+@media (max-width:480px){#print-btn span{display:none}#print-btn{padding:0;width:44px;height:44px;justify-content:center}}
+.print-head{display:none}
+@page{size:A4;margin:14mm}
+@media print{
+  html:root,html:root[data-theme],html:root:not([data-theme="light"]){
+    --bg:#fff !important;--surface:#fff !important;--ink:#111 !important;--muted:#444 !important;--line:#ccc !important;
+    --s1:#B5473A !important;--s2:#D98A6C !important;--s3:#CFC9B8 !important;--s4:#5FAE88 !important;--s5:#1F4E3D !important;
+    --green:#1F4E3D !important;--green-2:#2F6F55 !important;--green-soft:#E3EEE7 !important;--amber:#E0A526 !important;--amber-ink:#7A5600 !important;--on-green:#fff !important;--shadow:none !important;
+    color-scheme:light}
+  html,body{background:#fff !important}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact;animation:none !important;transition:none !important}
+  .d-top,.d-segnav,.d-tabs,.fx,.d-tip,.sect-lead,.kicker,.d-unit,.d-detail,.d-go,noscript,#theme-btn,.d-empty .btn{display:none !important}
+  .print-head{display:block;padding:0 0 12px;margin-bottom:14px;border-bottom:2px solid #1F4E3D;font-size:13px;color:#444}
+  .print-head strong{color:#1F4E3D;font-size:16px}
+  .d-main{padding:0 !important;max-width:none}
+  .d-h1{font-size:26px;margin:0 0 6px}
+  .reveal,.card{opacity:1 !important;transform:none !important;translate:none !important;scale:none !important}
+  .card,.d-card,.d-note,.d-kpis>*{break-inside:avoid;page-break-inside:avoid;box-shadow:none !important}
+  .d-card,.d-note{padding:18px}
+  .d-fill,.sg{break-inside:avoid}
+  .d-foot{margin-top:18px;font-size:11px;color:#555}
+  a{color:inherit;text-decoration:none}
+}
