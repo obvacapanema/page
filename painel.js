@@ -10,11 +10,11 @@
 
   var KPI = {
     consumidor: [
-      { id: 'fisicas', t: 'compram nas lojas físicas de Capanema', go: ['canais', 'Ponto físico'] },
-      { id: 'preco', t: 'dizem que o preço é o que mais pesa na escolha da loja', go: ['aval', 'Preços'] },
-      { id: 'credito', t: 'já deixaram de comprar ou adiaram por falta de parcelamento ou crédito', go: ['aval', 'Condições de pagamento'] },
+      { id: 'fisicas', t: 'compram nas lojas físicas de Capanema', },
+      { id: 'preco', t: 'dizem que o preço é o que mais pesa na escolha da loja' },
+      { id: 'credito', t: 'já deixaram de comprar ou adiaram por falta de parcelamento ou crédito' },
       { id: 'reforma', t: 'pretendem reformar ou construir nos próximos 12 meses' },
-      { id: 'subiram', t: 'sentiram os preços subirem nos últimos 6 meses', go: ['aval', 'Preços'] }
+      { id: 'subiram', t: 'sentiram os preços subirem nos últimos 6 meses' }
     ],
     lojista: [
       { id: 'custo', t: 'lojas apontam o custo das mercadorias como a maior dificuldade', go: ['dores', 'Custo das mercadorias'] },
@@ -25,7 +25,8 @@
   };
 
   /* ---------- dados: escolher e somar ---------- */
-  function comDados(id, aud) { return !!(DB[id] && DB[id][aud] && DB[id][aud].n > 0); }
+  var SEMLOJ = !!DADOS.lojistaInsuficiente; /* true: painel dos lojistas mostra "dados insuficientes" */
+  function comDados(id, aud) { if (aud === 'lojista' && SEMLOJ) return false; return !!(DB[id] && DB[id][aud] && DB[id][aud].n > 0); }
   function segsCom(aud) { return S.filter(function (s) { return comDados(s.id, aud); }); }
   function somaLista(listas, sort) {
     var map = {}, ord = [];
@@ -44,11 +45,24 @@
         out.k[k][0] += d.k[k][0]; out.k[k][1] += d.k[k][1];
       });
     });
-    ['pagto', 'canais', 'gasto', 'dores', 'vcanais', 'vpagto'].forEach(function (c) {
+    ['pagto', 'canais', 'gasto', 'dores', 'vcanais', 'vpagto', 'origem', 'faixa', 'renda', 'compra', 'itens', 'decisao', 'impacto', 'precos'].forEach(function (c) {
       var ls = [], b = 0;
       parts.forEach(function (d) { if (d.g && d.g[c]) { ls.push(d.g[c]); b += d.n; } });
-      if (ls.length) { out.g[c] = somaLista(ls, c !== 'gasto'); out.gb[c] = b; }
+      /* escalas ordenadas (gasto, faixa, renda, impacto, precos) mantêm a ordem do dados.js */
+      /* itens variam por segmento e faixas de gasto só somam se forem iguais */
+      if (c === 'itens' && ls.length > 1) { out.itensVarios = true; return; }
+      if (c === 'gasto' && ls.length > 1 && ls.some(function (l) { return l.map(function (x) { return x[0]; }).join('|') !== ls[0].map(function (x) { return x[0]; }).join('|'); })) return;
+      if (ls.length) { out.g[c] = somaLista(ls, ['gasto', 'faixa', 'renda', 'impacto', 'precos'].indexOf(c) < 0); out.gb[c] = b; }
     });
+    /* avaliação só com satisfeitos e insatisfeitos (avalSI): [dimensão, satisfeitos, insatisfeitos] */
+    var si = {}, sio = [];
+    parts.forEach(function (d) {
+      if (d.g && d.g.avalSI) d.g.avalSI.forEach(function (r) {
+        if (!si[r[0]]) { si[r[0]] = [0, 0, 0]; sio.push(r[0]); }
+        si[r[0]][0] += r[1]; si[r[0]][1] += r[2]; si[r[0]][2] += d.n;
+      });
+    });
+    if (sio.length) out.si = sio.map(function (k) { return [k, si[k]]; });
     var av = {}, avo = [];
     parts.forEach(function (d) {
       if (d.g && d.g.aval) d.g.aval.forEach(function (r) {
@@ -162,6 +176,88 @@
   }
   function cardBars(title, sub, items, base, kind, color, key) { var c = card(title, sub); bars(items, base, kind, color, key, c); return c; }
 
+  /* ---------- gráficos: rosca, colunas e medidores (todos interativos) ---------- */
+  var NS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs) { var e = document.createElementNS(NS, tag); Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); }); return e; }
+  function tone(tones, i, it) { return (tones && tones[i]) || 't' + ((i % 5) + 1); }
+  function hit(it, base) { return it[1] + ' de ' + base + ' pessoas (' + pct(it[1], base) + '%)'; }
+
+  /* rosca: para respostas que somam 100% (cada pessoa escolheu uma) */
+  function donut(title, sub, items, base, key, tones) {
+    var c = card(title, sub), wrap = el('div', 'd-donut'), fig = el('div', 'd-donut-fig'), C = 2 * Math.PI * 40;
+    var tot = items.reduce(function (s, x) { return s + x[1]; }, 0) || 1;
+    var svg = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+    svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 40, class: 'd-ring-bg' }));
+    var off = 0, segs = [], rows = [], lg = el('div', 'd-lg'), setDetail = detailBox(c, HINT);
+    items.forEach(function (it, i) {
+      var len = C * it[1] / tot, t = tone(tones, i, it);
+      var sg = svgEl('circle', { cx: 50, cy: 50, r: 40, class: 'd-seg ' + t, transform: 'rotate(-90 50 50)', 'stroke-dasharray': (calm ? Math.max(len - 1.2, 0.5) : 0) + ' ' + C, 'stroke-dashoffset': -off });
+      svg.appendChild(sg); segs.push(sg);
+      if (!calm) { var L = Math.max(len - 1.2, 0.5); requestAnimationFrame(function () { requestAnimationFrame(function () { sg.setAttribute('stroke-dasharray', L + ' ' + C); }); }); }
+      off += len;
+      var row = el('div', 'd-lg-row ' + t); row.appendChild(el('i', 'sw')); row.appendChild(el('span', 'lb', it[0]));
+      var val = el('b'); row.appendChild(val);
+      function paint() { val.textContent = unit === '%' ? pct(it[1], base) + '%' : String(it[1]); row.setAttribute('aria-label', it[0] + ': ' + hit(it, base)); }
+      paint(); updaters.push(paint); lg.appendChild(row); rows.push(row);
+      wire({ box: wrap, node: row, title: it[0], body: function () { return hit(it, base); }, detail: setDetail, detailText: function () { return it[0] + ': ' + hit(it, base) + '.'; } });
+      sg.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse', clientX: e.clientX, clientY: e.clientY })); });
+      sg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') row.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })); });
+      sg.addEventListener('click', function () { row.click(); });
+      new MutationObserver(function () { sg.classList.toggle('act', row.classList.contains('act')); }).observe(row, { attributes: true, attributeFilter: ['class'] });
+    });
+    fig.appendChild(svg);
+    var mid = el('div', 'd-donut-mid'); mid.appendChild(el('b', null, String(base))); mid.appendChild(el('span', null, 'respostas')); fig.appendChild(mid);
+    wrap.appendChild(fig); wrap.appendChild(lg); c.appendChild(wrap); c.appendChild(c.querySelector('.d-detail'));
+    reg[key] = { card: c, rows: rows, items: items };
+    return c;
+  }
+
+  /* colunas: para escalas e faixas em ordem (idade, renda, gasto, formas de pagar) */
+  function cols(title, sub, items, base, key, tones) {
+    var c = card(title, sub), box = el('div', 'd-cols'), rows = [], setDetail = detailBox(c, HINT);
+    var max = Math.max.apply(null, items.map(function (x) { return x[1]; })) || 1;
+    box.setAttribute('role', 'group'); box.setAttribute('aria-label', title);
+    items.forEach(function (it, i) {
+      var t = tone(tones, i, it), col = el('div', 'd-col ' + t), v = el('div', 'd-col-v'), b = el('b'), sm = el('span');
+      v.appendChild(b); v.appendChild(sm);
+      var area = el('div', 'd-col-a'), bw = el('div', 'd-col-bw'), bar = el('i'); bw.appendChild(v); bw.appendChild(bar); area.appendChild(bw);
+      function paint() {
+        b.textContent = unit === '%' ? pct(it[1], base) + '%' : String(it[1]);
+        sm.textContent = unit === '%' ? plural(it[1], 'pessoa', 'pessoas') : pct(it[1], base) + '%';
+        col.setAttribute('aria-label', it[0] + ': ' + hit(it, base));
+      }
+      paint(); updaters.push(paint);
+      col.appendChild(area); col.appendChild(el('span', 'd-col-l', it[0]));
+      box.appendChild(col); rows.push(col);
+      var h = Math.max(it[1] / max * 100, 3); if (calm) bw.style.height = h + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { bw.style.height = h + '%'; }); });
+      wire({ box: box, node: col, title: it[0], body: function () { return hit(it, base); }, detail: setDetail, detailText: function () { return it[0] + ': ' + hit(it, base) + '.'; } });
+    });
+    c.appendChild(box); c.appendChild(c.querySelector('.d-detail'));
+    reg[key] = { card: c, rows: rows, items: items };
+    return c;
+  }
+
+  /* medidores: para respostas em que a pessoa pôde marcar mais de uma (cada anel é % do total) */
+  function gauges(title, sub, items, base, key, tones) {
+    var c = card(title, sub), box = el('div', 'd-gauges'), rows = [], C = 2 * Math.PI * 40, setDetail = detailBox(c, HINT);
+    items.forEach(function (it, i) {
+      var t = tone(tones, i, it), g = el('div', 'd-gauge ' + t), fig = el('div', 'd-gauge-fig');
+      var svg = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+      svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 40, class: 'd-ring-bg' }));
+      var arc = svgEl('circle', { cx: 50, cy: 50, r: 40, class: 'd-seg', transform: 'rotate(-90 50 50)', 'stroke-dasharray': (calm ? C * it[1] / base : 0) + ' ' + C });
+      svg.appendChild(arc); fig.appendChild(svg);
+      if (!calm) requestAnimationFrame(function () { requestAnimationFrame(function () { arc.setAttribute('stroke-dasharray', (C * it[1] / base) + ' ' + C); }); });
+      var mid = el('div', 'd-donut-mid'), b = el('b'); mid.appendChild(b); fig.appendChild(mid);
+      function paint() { b.textContent = unit === '%' ? pct(it[1], base) + '%' : String(it[1]); g.setAttribute('aria-label', it[0] + ': ' + hit(it, base)); }
+      paint(); updaters.push(paint);
+      g.appendChild(fig); g.appendChild(el('span', 'lb', it[0])); box.appendChild(g); rows.push(g);
+      wire({ box: box, node: g, title: it[0], body: function () { return hit(it, base); }, detail: setDetail, detailText: function () { return it[0] + ': ' + hit(it, base) + '.'; } });
+    });
+    c.appendChild(box); c.appendChild(c.querySelector('.d-detail'));
+    reg[key] = { card: c, rows: rows, items: items };
+    return c;
+  }
+
   function kpis(list) {
     var g = el('div', 'd-kpis');
     list.forEach(function (k) {
@@ -255,6 +351,45 @@
     return c;
   }
 
+  /* avaliação com 3 grupos: satisfeitos, neutros/sem opinião e insatisfeitos */
+  function satisfSI(rows) {
+    var c = card('Como o consumidor avalia o comércio local', 'Percentual de respostas. À direita, o saldo: satisfeitos menos insatisfeitos.');
+    var box = el('div', 'd-stacks'), lines = [];
+    var leg = el('div', 'd-leg');
+    [['s1', 'Insatisfeitos'], ['s3', 'Neutros ou sem opinião'], ['s4', 'Satisfeitos']].forEach(function (x) {
+      var li = el('span', 'd-leg-i'); li.appendChild(el('i', x[0])); li.appendChild(document.createTextNode(x[1])); leg.appendChild(li);
+    });
+    c.appendChild(leg);
+    rows.forEach(function (a) {
+      var sat = a[1][0], ins = a[1][1], tot = a[1][2], neu = Math.max(tot - sat - ins, 0), saldo = pct(sat - ins, tot);
+      var row = el('div', 'd-srow'); row.appendChild(el('span', 'd-lab', a[0]));
+      var bar = el('span', 'd-stack');
+      [[ins, 's1', 'Insatisfeitos'], [neu, 's3', 'Neutros ou sem opinião'], [sat, 's4', 'Satisfeitos']].forEach(function (x) {
+        if (!x[0]) return;
+        var seg = el('span', 'sg ' + x[1]); seg.style.flexGrow = x[0]; seg.setAttribute('data-tip', '1');
+        function body() { return plural(x[0], 'pessoa', 'pessoas') + ' (' + pct(x[0], tot) + '%)'; }
+        seg.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') showTip(a[0] + ' · ' + x[2], body(), e.clientX, e.clientY); });
+        seg.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') placeTip(e.clientX, e.clientY); });
+        seg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hideTip(); });
+        seg.addEventListener('click', function (e) { e.stopPropagation(); if (e.pointerType === 'touch' || coarse) { var p = anchor(seg); showTip(a[0] + ' · ' + x[2], body(), p[0], p[1], 2600); } });
+        function paintSeg() { seg.textContent = pct(x[0], tot) >= 9 ? (unit === '%' ? pct(x[0], tot) + '%' : String(x[0])) : ''; }
+        paintSeg(); updaters.push(paintSeg); bar.appendChild(seg);
+      });
+      row.appendChild(bar); row.appendChild(el('b', 'd-saldo ' + (saldo >= 0 ? 'pos' : 'neg'), (saldo > 0 ? '+' : '') + saldo));
+      row.setAttribute('aria-label', a[0] + ': ' + pct(sat, tot) + '% satisfeitos, ' + pct(neu, tot) + '% neutros e ' + pct(ins, tot) + '% insatisfeitos. Saldo ' + (saldo > 0 ? '+' : '') + saldo + ' pontos.');
+      box.appendChild(row); lines.push(row); row._g = { nome: a[0], sat: pct(sat, tot), neu: pct(neu, tot), ins: pct(ins, tot), saldo: saldo };
+    });
+    c.appendChild(box);
+    var setDetail = detailBox(c, coarse ? 'Toque numa barra para ver o resumo.' : 'Clique numa linha para ver o resumo.');
+    lines.forEach(function (row) {
+      var g = row._g;
+      wire({ box: box, node: row, title: g.nome, body: function () { return g.sat + '% satisfeitos · ' + g.neu + '% neutros · ' + g.ins + '% insatisfeitos'; }, detail: setDetail,
+        detailText: function () { return g.nome + ': ' + g.sat + '% satisfeitos, ' + g.neu + '% neutros e ' + g.ins + '% insatisfeitos. Saldo de ' + (g.saldo > 0 ? '+' : '') + g.saldo + ' pontos (' + (g.saldo > 0 ? 'mais elogios que queixas' : g.saldo < 0 ? 'mais queixas que elogios' : 'empate') + ').'; } });
+    });
+    reg.aval = { card: c, rows: lines, items: rows };
+    return c;
+  }
+
   function meses(ms, L) {
     var c = card('Meses fortes e fracos', 'Quantas lojas citaram cada mês.');
     var leg = el('div', 'd-leg');
@@ -312,8 +447,14 @@
 
   function vazio(root, view, aud) {
     var c = el('article', 'card d-card d-empty');
-    c.appendChild(el('h3', null, 'Ainda não há respostas aqui'));
-    c.appendChild(el('p', 'd-sub', view === 'geral' ? 'Quando os primeiros questionários de ' + (aud === 'consumidor' ? 'consumidores' : 'lojistas') + ' forem enviados, o painel geral aparece automaticamente.' : 'O segmento "' + nomeView(view) + '" ainda não tem respostas de ' + (aud === 'consumidor' ? 'consumidores' : 'lojistas') + '. Os gráficos aparecem assim que os dados forem enviados.'));
+    if (aud === 'lojista' && SEMLOJ) {
+      c.appendChild(el('h3', null, 'Não houve dados suficientes'));
+      c.appendChild(el('p', 'd-sub', view === 'geral' ? 'Nesta rodada, o número de respostas de lojistas não foi suficiente para apresentar resultados do conjunto dos segmentos. Veja a aba dos consumidores.' : 'Nesta rodada, o número de respostas de lojistas do segmento \"' + nomeView(view) + '\" não foi suficiente para apresentar resultados. Veja a aba dos consumidores.'));
+    } else {
+      c.appendChild(el('h3', null, 'Ainda não há respostas aqui'));
+      var mot = view !== 'geral' && DB[view] && DB[view][aud] && DB[view][aud].motivo;
+      c.appendChild(el('p', 'd-sub', mot ? mot : view === 'geral' ? 'Quando os primeiros questionários de ' + (aud === 'consumidor' ? 'consumidores' : 'lojistas') + ' forem enviados, o painel geral aparece automaticamente.' : 'O segmento \"' + nomeView(view) + '\" ainda não tem respostas de ' + (aud === 'consumidor' ? 'consumidores' : 'lojistas') + '. Os gráficos aparecem assim que os dados forem enviados.'));
+    }
     var a = el('a', 'btn btn-primary btn-sm', 'Participar da pesquisa →'); a.href = 'index.html#participe'; c.appendChild(a);
     root.appendChild(c);
   }
@@ -341,11 +482,16 @@
     if (!d) { vazio(root, view, aud); return; }
     if (view === 'geral') resumoGeral(root, aud, d);
 
-    var kk = KPI[aud].filter(function (k) { return d.k[k.id]; }).map(function (k) {
+    var kk = KPI[aud].filter(function (k) { return d.k[k.id] && d.k[k.id][1] >= d.n; }).map(function (k) {
       var v = d.k[k.id], isP = aud === 'consumidor';
       return { id: k.id, t: k.t, go: k.go, n: isP ? pct(v[0], v[1]) : v[0], s: isP ? '%' : ' de ' + v[1], txt: isP ? pct(v[0], v[1]) + '%' : v[0] + ' de ' + v[1] };
     });
-    kk.forEach(function (k) { if (k.go && !(d.g[k.go[0]])) k.go = null; });
+    var IRPARA = { fisicas: [['compra', 'Lojas físicas de Capanema'], ['canais', 'Ponto físico']], preco: [['decisao', 'Preço'], ['aval', 'Preços']],
+      credito: [['impacto', null], ['aval', 'Condições de pagamento']], subiram: [['precos', null], ['aval', 'Preços']] };
+    kk.forEach(function (k) {
+      if (aud === 'consumidor' && IRPARA[k.id]) { k.go = null; IRPARA[k.id].forEach(function (o) { if (!k.go && (d.g[o[0]] || (o[0] === 'aval' && d.si))) k.go = o; }); }
+      else if (k.go && !(d.g[k.go[0]])) k.go = null;
+    });
     if (kk.length) root.appendChild(kpis(kk));
 
     var base = view === 'geral' ? 'Base: ' + d.n + (aud === 'consumidor' ? ' consumidores' : ' lojas') + ' em ' + plural(d.segs, 'segmento', 'segmentos') + '.' : 'Base: ' + d.n + (aud === 'consumidor' ? ' consumidores' : ' lojas') + (d.perfil ? '; ' + d.perfil : '') + '.';
@@ -356,15 +502,37 @@
     var titulo = view === 'geral' ? 'O que se vê no conjunto' : 'O que isso quer dizer';
     if (aud === 'consumidor') {
       root.appendChild(unitToggle());
-      root.appendChild(grid([
-        g.pagto && cardBars('Como o consumidor paga', 'Cada pessoa pôde marcar mais de uma forma.', g.pagto, d.gb.pagto, 'p', '', 'pagto'),
-        g.canais && cardBars('Onde descobre ofertas', 'Canais citados pelos consumidores.', g.canais, d.gb.canais, 'p', 'amber', 'canais')
-      ]));
-      if (g.aval) root.appendChild(satisf(g.aval));
-      root.appendChild(grid([
-        g.gasto && cardBars('Quanto gastou nos últimos 12 meses', 'Faixas de gasto em compras do segmento.', g.gasto, d.gb.gasto, 'p', '', 'gasto'),
-        note(titulo, notas)
-      ]));
+      var secao = function (t) { return el('h2', 'd-sec', t); };
+      var quem = [g.origem && donut('De onde vêm', 'Local de residência dos respondentes.', g.origem, d.gb.origem, 'origem', ['t1', 't2', 't3']),
+        g.faixa && cols('Faixa etária', 'Idade dos respondentes.', g.faixa, d.gb.faixa, 'faixa', g.faixa.map(function () { return 't1'; })),
+        g.renda && cols('Renda familiar mensal', 'Em salários mínimos (SM) por mês. Cinza: não informou.', g.renda, d.gb.renda, 'renda', g.renda.map(function (x) { return /não informou/i.test(x[0]) ? 't-n' : 't2'; }))];
+      if (quem.some(Boolean)) { root.appendChild(secao('Quem respondeu')); var gq = grid(quem); gq.classList.add('tri'); root.appendChild(gq); }
+      /* "Onde e o que compram": anéis + itens mais citados no mesmo cartão */
+      var onde = null;
+      if (g.compra) {
+        onde = gauges('Onde e o que compram', 'Cada pessoa pôde marcar mais de um lugar. Cada anel mostra a parte dos consumidores.', g.compra, d.gb.compra, 'compra', ['t1', 't2']);
+        var fis = g.compra[0], web = g.compra[1];
+        if (fis && web) onde.insertBefore(el('p', 'd-mini-t', 'Em cada 10 consumidores, ' + Math.round(fis[1] / d.gb.compra * 10) + ' compram em lojas físicas de Capanema e ' + Math.round(web[1] / d.gb.compra * 10) + ' no comércio eletrônico.'), onde.querySelector('.d-detail'));
+        if (g.itens) {
+          onde.appendChild(el('h4', 'd-mini', 'O que mais compram'));
+          var sub = el('div', 'd-sub-bars'); bars(g.itens, d.gb.itens, 'p', 'amber', 'itens', sub); onde.appendChild(sub);
+        } else if (d.itensVarios) onde.appendChild(el('p', 'd-mini-t', 'Os itens mais comprados mudam em cada segmento. Veja o painel de cada um para o detalhe.'));
+      } else if (g.itens) onde = cardBars('O que mais compram', 'Cada pessoa pôde marcar mais de um item. Percentual sobre todos os consumidores.', g.itens, d.gb.itens, 'p', 'amber', 'itens');
+      var linhas = [
+        [onde],
+        [g.decisao && cardBars('O que pesa na escolha da loja', 'Cada pessoa pôde marcar mais de um fator.', g.decisao, d.gb.decisao, 'p', '', 'decisao'),
+         g.pagto && cols('Como o consumidor paga', 'Cada pessoa pôde marcar mais de uma forma.', g.pagto, d.gb.pagto, 'pagto', g.pagto.map(function () { return 't1'; }))],
+        [g.canais && cardBars('Onde descobre ofertas', 'Canais citados pelos consumidores.', g.canais, d.gb.canais, 'p', 'amber', 'canais'),
+         g.gasto && cols('Quanto gastou nos últimos 12 meses', 'Faixas de gasto na última compra.', g.gasto, d.gb.gasto, 'gasto', g.gasto.map(function (x) { return /não/i.test(x[0]) ? 't-n' : 't1'; }))]
+      ];
+      var credito = [g.impacto && donut('Falta de parcelamento ou crédito', 'Já deixou de comprar ou adiou uma compra por esse motivo?', g.impacto, d.gb.impacto, 'impacto', ['t-g', 't-r', 't-o']),
+        g.precos && donut('Preços nos últimos 6 meses', 'Como o consumidor sentiu a variação dos preços.', g.precos, d.gb.precos, 'precos', ['t2', 't-g', 't-r'])];
+      if (linhas.some(function (l) { return l.some(Boolean); })) root.appendChild(secao('Compra, escolha e pagamento'));
+      linhas.forEach(function (l) { if (!l.some(Boolean)) return; var gr = grid(l); if (l.filter(Boolean).length === 1) gr.classList.add('full'); root.appendChild(gr); });
+      if (credito.some(Boolean)) { root.appendChild(secao('Crédito e preços')); root.appendChild(grid(credito)); }
+      if (g.aval) { root.appendChild(secao('A experiência de compra')); root.appendChild(satisf(g.aval)); }
+      else if (d.si) { root.appendChild(secao('A experiência de compra')); root.appendChild(satisfSI(d.si)); }
+      var gn = grid([note(titulo, notas)]); gn.classList.add('full'); root.appendChild(gn);
     } else {
       root.appendChild(grid([
         g.dores && cardBars('Maiores dificuldades', 'Quantas lojas citaram cada uma.', g.dores, d.gb.dores, 'l', '', 'dores'),

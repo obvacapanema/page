@@ -10,6 +10,7 @@ Página do projeto de pesquisa e extensão **OBVA-Capanema**, da Universidade Fe
 |---|---|
 | `index.html` | Página principal |
 | `painel.html`, `painel.js` | Painel de dados: visão Geral e um painel por segmento (consumidores e lojistas), com opção de salvar em PDF |
+| `consumidores.html`, `consumidores.js` | Painel só dos consumidores (Geral e um por segmento), com opção de salvar em PDF |
 | `dados.js` | Números do painel (contagens agrupadas por segmento) |
 | `config.js` | Links dos formulários, boletim, painel e contato |
 | `privacidade.html` | Política de privacidade (LGPD), termos de uso e direitos autorais |
