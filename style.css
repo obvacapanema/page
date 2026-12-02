@@ -169,6 +169,7 @@ footer a{color:var(--ink)}
 /* classes que substituem estilos inline (permitem CSP sem 'unsafe-inline') */
 .btn-sm{min-height:42px;padding:0 20px;font-size:15px}
 .mt18{margin-top:18px}
+.btn-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
 footer strong{color:var(--ink)}
 .legal{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:13.5px}
 .legal a{color:var(--muted)}
