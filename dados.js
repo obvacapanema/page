@@ -40,6 +40,42 @@ var DADOS = {
     { id: 4, nome: 'Material de construção, armarinho e utensílios', curto: 'Construção' }
   ],
   dados: {
+    1: {
+      /* Coleta de alimentos, higiene pessoal e limpeza: 61 consumidores e 8 lojistas (fonte: capítulo \"Resultados e discussão\" da equipe e Figuras 1 a 7;
+         contagens (n) do próprio texto: 50 + 6 + 5 = 61 na origem, 25 + 11 + 11 + 8 + 6 = 61 na renda etc.).
+         Impacto: nunca deixou de comprar = 61 - 25 (59,02%). Preços: \"estabilidade ou queda\" = 12 \"ficaram iguais\" + 3 \"caíram\" = 15.
+         Gasto: as quatro faixas do relatório somam 58 de 61; as outras 3 respostas não aparecem no relatório (a porcentagem é calculada sobre os 61).
+         Não há no relatório: total de compras em lojas físicas, avaliação por atributo (só % de satisfeitos) e total de itens comprados (o texto os divide por periodicidade: diária, semanal, mensal).
+         Lojistas: 8 respostas. O relatório não traz junho, então o indicador \"junho\" fica de fora; \"melhores\" = 100% otimistas (8 de 8); canais e pagamentos são só os que o texto cita. */
+      consumidor: {
+        n: 61,
+        perfil: '56% têm de 18 a 24 anos; 82% moram na área urbana de Capanema',
+        k: { preco: [55, 61], credito: [25, 61], subiram: [46, 61] },
+        g: {
+          origem: [['Capanema (área urbana)', 50], ['Outros municípios', 5], ['Capanema (zona rural)', 6]],
+          faixa: [['18 a 24 anos', 34], ['25 a 34 anos', 10], ['35 a 44 anos', 5], ['45 a 59 anos', 10], ['60 anos ou mais', 2]],
+          renda: [['Até 1 SM', 25], ['1 a 2 SM', 11], ['2 a 4 SM', 11], ['Mais de 4 SM', 8], ['Não informou', 6]],
+          compra: [['Supermercados', 57], ['Mercadinhos de bairro', 32], ['Feiras livres', 18], ['Mercados municipais', 14], ['Comércio eletrônico', 7]],
+          decisao: [['Preço', 55], ['Variedade de produtos', 41], ['Qualidade do atendimento', 21], ['Confiança na loja', 17]],
+          pagto: [['Pix', 45], ['Dinheiro', 36], ['Cartão de débito', 29], ['Cartão de crédito', 29], ['Crediário da loja', 2]],
+          canais: [['Indicação (boca a boca)', 32], ['WhatsApp', 29], ['Instagram e Facebook', 25]],
+          impacto: [['Nunca deixou de comprar', 36], ['Adiou ou desistiu várias vezes', 20], ['Adiou ou desistiu ao menos 1 vez', 5]],
+          gasto: [['Até R$ 100', 9], ['R$ 101 a R$ 500', 25], ['R$ 501 a R$ 1.000', 21], ['R$ 1.000 a R$ 2.000', 3]],
+          precos: [['Alta moderada', 25], ['Estabilidade ou queda', 15], ['Alta acentuada', 21]]
+        }
+      },
+      lojista: {
+        n: 8,
+        perfil: 'mercadinhos de bairro, mercearias e comércio em feira livre',
+        k: { custo: [5, 8], chuva: [7, 8], melhores: [8, 8] },
+        g: {
+          dores: [['Custo das mercadorias', 5], ['Baixa demanda (poucos clientes)', 3], ['Falta de capital de giro', 3], ['Impostos e burocracia', 3]],
+          vcanais: [['WhatsApp / WhatsApp Business', 7], ['Indicação / boca a boca', 5]],
+          vpagto: [['Dinheiro', 8], ['Pix', 8], ['Cartão de débito', 7], ['Crédito parcelado', 1]],
+          meses: [['Novembro', 6, 0], ['Dezembro', 7, 0], ['Janeiro', 0, 8], ['Fevereiro', 0, 7]]
+        }
+      }
+    },
     2: {
       /* Coleta de vestuário, calçados e confecções: 50 consumidores (fonte: capítulo "Resultados e discussão" da equipe; porcentagens convertidas em pessoas, base 50).
          Renda: "abaixo de 1 SM" (6) foi somada a "Até 1 SM" (13), para seguir a mesma escala do segmento 4.
@@ -75,6 +111,33 @@ var DADOS = {
       lojista: {
         n: 0,
         motivo: 'Os lojistas abordados neste segmento não quiseram responder durante a coleta de campo (0 respostas). Por isso, o painel traz apenas a visão dos consumidores.'
+      }
+    },
+    3: {
+      /* Coleta de farmácias, saúde e cosméticos: 24 consumidores (fonte: capítulo \"Resultados e discussão\" da equipe e Gráficos 1 a 3; porcentagens convertidas em pessoas, base 24: 66,7% = 16, 45,8% = 11 etc.).
+         Impacto: \"nunca deixou de comprar\" = 24 - 11 (45,83% adiaram ou desistiram). Preços: \"estabilidade ou queda\" = 24 - 17 (70,83% sentiram alta).
+         O relatório não separa \"uma vez\" de \"várias vezes\" nem alta moderada de acentuada; por isso esses rótulos são próprios deste segmento.
+         Não há no relatório: o que pesa na escolha da loja, canais de divulgação, avaliação de atendimento/variedade/entrega. Essas perguntas ficam de fora.
+         Lojistas: apenas 1 farmácia respondeu (n=1, insuficiente); por isso consta n: 0 e o painel mostra \"dados insuficientes\". */
+      consumidor: {
+        n: 24,
+        perfil: '75% têm de 18 a 24 anos; 66,7% moram na área urbana de Capanema',
+        k: { fisicas: [24, 24], credito: [11, 24], subiram: [17, 24] },
+        g: {
+          origem: [['Capanema (área urbana)', 16], ['Outros municípios', 5], ['Capanema (zona rural)', 3]],
+          faixa: [['18 a 24 anos', 18], ['25 a 34 anos', 3], ['35 a 44 anos', 1], ['45 a 59 anos', 2]],
+          renda: [['Até 1 SM', 14], ['1 a 2 SM', 4], ['2 a 4 SM', 5], ['Mais de 4 SM', 1]],
+          compra: [['Lojas físicas de Capanema', 24], ['Comércio eletrônico', 7], ['Outras cidades', 4], ['Representantes comerciais', 2]],
+          itens: [['Shampoos e condicionadores', 18], ['Antigripais', 16], ['Anti-inflamatórios', 15], ['Vitaminas e suplementos', 14], ['Sabonetes líquidos', 13], ['Cremes de pentear', 12], ['Medicamentos genéricos', 11], ['Antialérgicos', 11], ['Protetores solares', 11], ['Body splash', 8], ['Hidratantes perfumados', 8], ['Perfumes nacionais (masc. e fem.)', 7]],
+          pagto: [['Pix', 10], ['Cartão de crédito', 5], ['Cartão de débito', 3], ['Dinheiro', 3], ['Boleto', 2], ['Crediário da loja', 1]],
+          impacto: [['Nunca deixou de comprar', 13], ['Adiou ou desistiu (sem detalhar quantas vezes)', 11]],
+          gasto: [['Até R$ 100', 11], ['R$ 101 a R$ 500', 11], ['R$ 501 a R$ 1.000', 2]],
+          precos: [['Alta (sem detalhar a intensidade)', 17], ['Estabilidade ou queda', 7]]
+        }
+      },
+      lojista: {
+        n: 0,
+        motivo: 'Apenas uma farmácia respondeu ao questionário de lojistas, número insuficiente para análise. Por isso, o painel traz apenas a visão dos consumidores.'
       }
     },
     4: {

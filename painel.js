@@ -47,7 +47,11 @@
     });
     ['pagto', 'canais', 'gasto', 'dores', 'vcanais', 'vpagto', 'origem', 'faixa', 'renda', 'compra', 'itens', 'decisao', 'impacto', 'precos'].forEach(function (c) {
       var ls = [], b = 0;
-      parts.forEach(function (d) { if (d.g && d.g[c]) { ls.push(d.g[c]); b += d.n; } });
+      parts.forEach(function (d) {
+        /* canais de compra de alimentos (supermercados, feiras...) seguem outra lista: só somam os segmentos com \"Lojas físicas\" */
+        if (c === 'compra' && ids.length > 1 && d.g && d.g[c] && !d.g[c].some(function (x) { return /lojas físicas/i.test(x[0]); })) return;
+        if (d.g && d.g[c]) { ls.push(d.g[c]); b += d.n; }
+      });
       /* escalas ordenadas (gasto, faixa, renda, impacto, precos) mantêm a ordem do dados.js */
       /* itens variam por segmento e faixas de gasto só somam se forem iguais */
       if (c === 'itens' && ls.length > 1) { out.itensVarios = true; return; }
@@ -116,7 +120,8 @@
   function hideTip() { tip.classList.remove('on'); clearTimeout(tipTimer); }
   function anchor(n) { var r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 24)]; }
   document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('[data-tip]')) hideTip(); });
-  window.addEventListener('scroll', hideTip, { passive: true });
+  /* rolando por teclado a dica acompanha o item focado; em outros casos, some */
+  window.addEventListener('scroll', function () { var a = document.activeElement; if (a && a._ft && a.matches(':focus-visible')) a._ft(); else hideTip(); }, { passive: true });
 
   function wire(cfg) {
     var n = cfg.node, box = cfg.box;
@@ -126,7 +131,8 @@
     n.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') { on(); showTip(cfg.title, cfg.body(), e.clientX, e.clientY); } });
     n.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') placeTip(e.clientX, e.clientY); });
     n.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') { off(); hideTip(); } });
-    n.addEventListener('focus', function () { on(); var p = anchor(n); showTip(cfg.title, cfg.body(), p[0], p[1]); });
+    n._ft = function () { var p = anchor(n); showTip(cfg.title, cfg.body(), p[0], p[1]); };
+    n.addEventListener('focus', function () { on(); n._ft(); });
     n.addEventListener('blur', function () { off(); hideTip(); });
     n.addEventListener('click', function (e) {
       var was = box._pin === n;
@@ -138,7 +144,7 @@
         if (e.pointerType === 'touch' || coarse || e.detail === 0) { var p = anchor(n); showTip(cfg.title, cfg.body(), p[0], p[1], 2600); }
       } else { if (cfg.detail) cfg.detail(null); hideTip(); }
     });
-    n.addEventListener('keydown', function (e) { if (e.key === ' ') { e.preventDefault(); n.click(); } });
+    n.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); n.click(); } });
     n._pinTo = function () { if (box._pin !== n) n.click(); };
   }
   function detailBox(c, hint) {
@@ -510,8 +516,8 @@
       /* "Onde e o que compram": anéis + itens mais citados no mesmo cartão */
       var onde = null;
       if (g.compra) {
-        onde = gauges('Onde e o que compram', 'Cada pessoa pôde marcar mais de um lugar. Cada anel mostra a parte dos consumidores.', g.compra, d.gb.compra, 'compra', ['t1', 't2']);
-        var fis = g.compra[0], web = g.compra[1];
+        onde = gauges('Onde e o que compram', 'Cada pessoa pôde marcar mais de um lugar. Cada anel mostra a parte dos consumidores.', g.compra, d.gb.compra, 'compra', g.compra.map(function (x) { return /lojas físicas|supermercad|mercadinh|feira|mercados? municipa/i.test(x[0]) ? 't1' : 't2'; }));
+        var fis = null, web = null; g.compra.forEach(function (x) { if (/lojas físicas/i.test(x[0])) fis = x; else if (/eletr|internet|online/i.test(x[0])) web = x; });
         if (fis && web) onde.insertBefore(el('p', 'd-mini-t', 'Em cada 10 consumidores, ' + Math.round(fis[1] / d.gb.compra * 10) + ' compram em lojas físicas de Capanema e ' + Math.round(web[1] / d.gb.compra * 10) + ' no comércio eletrônico.'), onde.querySelector('.d-detail'));
         if (g.itens) {
           onde.appendChild(el('h4', 'd-mini', 'O que mais compram'));
@@ -525,8 +531,8 @@
         [g.canais && cardBars('Onde descobre ofertas', 'Canais citados pelos consumidores.', g.canais, d.gb.canais, 'p', 'amber', 'canais'),
          g.gasto && cols('Quanto gastou nos últimos 12 meses', 'Faixas de gasto na última compra.', g.gasto, d.gb.gasto, 'gasto', g.gasto.map(function (x) { return /não/i.test(x[0]) ? 't-n' : 't1'; }))]
       ];
-      var credito = [g.impacto && donut('Falta de parcelamento ou crédito', 'Já deixou de comprar ou adiou uma compra por esse motivo?', g.impacto, d.gb.impacto, 'impacto', ['t-g', 't-r', 't-o']),
-        g.precos && donut('Preços nos últimos 6 meses', 'Como o consumidor sentiu a variação dos preços.', g.precos, d.gb.precos, 'precos', ['t2', 't-g', 't-r'])];
+      var credito = [g.impacto && donut('Falta de parcelamento ou crédito', 'Já deixou de comprar ou adiou uma compra por esse motivo?', g.impacto, d.gb.impacto, 'impacto', ['t-g', 't-r', 't-o', 't-y']),
+        g.precos && donut('Preços nos últimos 6 meses', 'Como o consumidor sentiu a variação dos preços.', g.precos, d.gb.precos, 'precos', ['t2', 't-g', 't-r', 't-o'])];
       if (linhas.some(function (l) { return l.some(Boolean); })) root.appendChild(secao('Compra, escolha e pagamento'));
       linhas.forEach(function (l) { if (!l.some(Boolean)) return; var gr = grid(l); if (l.filter(Boolean).length === 1) gr.classList.add('full'); root.appendChild(gr); });
       if (credito.some(Boolean)) { root.appendChild(secao('Crédito e preços')); root.appendChild(grid(credito)); }

@@ -63,7 +63,12 @@
       Object.keys(d.k || {}).forEach(function (k) { if (!out.k[k]) out.k[k] = [0, 0]; out.k[k][0] += d.k[k][0]; out.k[k][1] += d.k[k][1]; });
     });
     ['pagto', 'canais', 'gasto', 'origem', 'faixa', 'renda', 'compra', 'itens', 'decisao', 'impacto', 'precos'].forEach(function (c) {
-      var ls = [], b = 0; parts.forEach(function (d) { if (d.g && d.g[c]) { ls.push(d.g[c]); b += d.n; } });
+      var ls = [], b = 0;
+      parts.forEach(function (d) {
+        /* canais de alimentos (supermercados, feiras...) seguem outra lista: na soma, só entram os segmentos com \"Lojas físicas\" */
+        if (c === 'compra' && ids.length > 1 && d.g && d.g[c] && !d.g[c].some(function (x) { return /lojas físicas/i.test(x[0]); })) return;
+        if (d.g && d.g[c]) { ls.push(d.g[c]); b += d.n; }
+      });
       /* escalas ordenadas (faixa, renda, impacto, precos, gasto) mantêm a ordem do dados.js */
       /* itens variam por segmento e faixas de gasto só somam se forem iguais */
       if (c === 'itens' && ls.length > 1) { out.itensVarios = true; return; }
@@ -101,7 +106,7 @@
     suffix = suffix || '%';
     if (calm) { node.textContent = to + suffix; return; }
     var t0 = null, dur = 900;
-    function f(ts) { if (t0 === null) t0 = ts; var p = Math.min((ts - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3); node.textContent = Math.round(to * e) + suffix; if (p < 1) requestAnimationFrame(f); }
+    function f(ts) { if (node.dataset.fix) return; if (t0 === null) t0 = ts; var p = Math.min((ts - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3); node.textContent = Math.round(to * e) + suffix; if (p < 1) requestAnimationFrame(f); }
     requestAnimationFrame(f);
   }
   function ring(p, name, size) {
@@ -112,12 +117,91 @@
     var v = document.createElementNS(NS, 'circle'); v.setAttribute('class', 'cp-ring-v'); v.setAttribute('cx', 50); v.setAttribute('cy', 50); v.setAttribute('r', 40);
     v.setAttribute('transform', 'rotate(-90 50 50)'); v.setAttribute('stroke-dasharray', (calm ? C * p / 100 : 0) + ' ' + C);
     s.appendChild(bg); s.appendChild(v); w.appendChild(s);
-    var mid = el('div', 'cp-ring-mid'); mid.appendChild(icon(name, 18)); var n = el('b', null, calm ? p + '%' : '0%'); mid.appendChild(n); w.appendChild(mid);
+    var mid = el('div', 'cp-ring-mid'); mid.appendChild(icon(name, 18)); var n = el('b', null, calm ? p + '%' : '0%'); mid.appendChild(n); w.appendChild(mid); w._n = n;
     if (!calm) requestAnimationFrame(function () { requestAnimationFrame(function () { v.setAttribute('stroke-dasharray', (C * p / 100) + ' ' + C); count(n, p); }); });
     return w;
   }
   function sec(title, sub) { var s = el('section', 'cp-sec'); s.appendChild(el('h2', null, title)); if (sub) s.appendChild(el('p', 'cp-sub', sub)); return s; }
   function card(title, sub, cls) { var c = el('article', 'card d-card' + (cls ? ' ' + cls : '')); c.appendChild(el('h3', null, title)); if (sub) c.appendChild(el('p', 'd-sub', sub)); return c; }
+
+  /* ---------- interação: dica flutuante, destaque e detalhe (igual ao painel completo) ---------- */
+  var coarse = window.matchMedia && window.matchMedia('(hover: none)').matches;
+  var unit = '%', updaters = [], reg = {};
+  function plural(n, s, p) { return n + ' ' + (n === 1 ? s : p); }
+  function hit(it, base) { return it[1] + ' de ' + base + ' pessoas (' + pct(it[1], base) + '%)'; }
+  function val(v, base) { return unit === '%' ? pct(v, base) + '%' : String(v); }
+  function rk(items, i) { return items.filter(function (x) { return x[1] > items[i][1]; }).length + 1; }
+  var tip = el('div', 'd-tip'); tip.setAttribute('role', 'presentation');
+  var tipT = el('strong'), tipB = el('span'); tip.appendChild(tipT); tip.appendChild(tipB); document.body.appendChild(tip);
+  var tipTimer = 0;
+  function placeTip(x, y) {
+    var w = tip.offsetWidth, h = tip.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    var left = Math.min(Math.max(8, x - w / 2), vw - w - 8), top = y - h - 14;
+    if (top < 8) top = Math.min(y + 18, vh - h - 8);
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  }
+  function showTip(title, body, x, y, auto) {
+    tipT.textContent = title; tipB.textContent = body; tip.classList.add('on'); placeTip(x, y);
+    clearTimeout(tipTimer); if (auto) tipTimer = setTimeout(hideTip, auto);
+  }
+  function hideTip() { tip.classList.remove('on'); clearTimeout(tipTimer); }
+  function anchor(n) { var r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 24)]; }
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('[data-tip]')) hideTip(); });
+  /* rolando por teclado a dica acompanha o item focado; em outros casos, some */
+  window.addEventListener('scroll', function () { var a = document.activeElement; if (a && a._ft && a.matches(':focus-visible')) a._ft(); else hideTip(); }, { passive: true });
+  function wire(cfg) {
+    var n = cfg.node, box = cfg.box;
+    n.setAttribute('data-tip', '1'); n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-pressed', 'false');
+    function on() { box.classList.add('focus'); n.classList.add('act'); }
+    function off() { if (box._pin !== n) { n.classList.remove('act'); if (!box._pin) box.classList.remove('focus'); } }
+    n.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') { on(); showTip(cfg.title, cfg.body(), e.clientX, e.clientY); } });
+    n.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') placeTip(e.clientX, e.clientY); });
+    n.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') { off(); hideTip(); } });
+    n._ft = function () { var p = anchor(n); showTip(cfg.title, cfg.body(), p[0], p[1]); };
+    n.addEventListener('focus', function () { on(); n._ft(); });
+    n.addEventListener('blur', function () { off(); hideTip(); });
+    n.addEventListener('click', function (e) {
+      var was = box._pin === n;
+      if (box._pin) { box._pin.classList.remove('act'); box._pin.setAttribute('aria-pressed', 'false'); }
+      box._pin = null; box.classList.remove('focus');
+      if (!was) {
+        box._pin = n; n.classList.add('act'); n.setAttribute('aria-pressed', 'true'); box.classList.add('focus');
+        if (cfg.detail) cfg.detail(cfg.detailText());
+        if (e.pointerType === 'touch' || coarse || e.detail === 0) { var p = anchor(n); showTip(cfg.title, cfg.body(), p[0], p[1], 2600); }
+      } else { if (cfg.detail) cfg.detail(null); hideTip(); }
+    });
+    n.addEventListener('keydown', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); n.click(); } });
+    n._pinTo = function () { if (box._pin !== n) n.click(); };
+  }
+  var HINT = coarse ? 'Toque para ver os detalhes.' : 'Passe o mouse ou clique para ver os detalhes.';
+  function detailBox(c, hint) {
+    var d = el('p', 'd-detail', hint); d.setAttribute('aria-live', 'polite'); c.appendChild(d);
+    var f = function (t) { d.textContent = t || hint; d.classList.toggle('on', !!t); }; f.node = d; return f;
+  }
+  function goTo(key, label) {
+    var r = reg[key]; if (!r) return;
+    r.card.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+    r.card.classList.remove('flash'); void r.card.offsetWidth; r.card.classList.add('flash');
+    setTimeout(function () { r.card.classList.remove('flash'); }, 1800);
+    var idx = -1; (r.items || []).forEach(function (it, i) { if (it[0] === label) idx = i; });
+    if (idx >= 0 && r.rows[idx]) setTimeout(function () { r.rows[idx]._pinTo(); }, calm ? 0 : 450);
+  }
+  function unitToggle() {
+    var w = el('div', 'd-unit'); w.setAttribute('role', 'group'); w.setAttribute('aria-label', 'Mostrar valores em');
+    w.appendChild(el('span', null, 'Mostrar valores em:'));
+    [['%', 'Porcentagem'], ['n', 'Pessoas']].forEach(function (o) {
+      var b = el('button', 'd-u', o[1]); b.type = 'button'; b.setAttribute('aria-pressed', o[0] === unit ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        unit = o[0]; w.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+        updaters.forEach(function (f) { f(); });
+      });
+      w.appendChild(b);
+    });
+    return w;
+  }
+  /* o painel só aceita o salto do cartão "preço pesa", "crédito" etc. para gráficos que existem */
+  var IRPARA = { fisicas: [['compra', 'Lojas físicas de Capanema'], ['canais', 'Ponto físico']], preco: [['decisao', 'Preço'], ['aval', 'Preços']],
+    credito: [['impacto', null], ['aval', 'Condições de pagamento']], subiram: [['precos', null], ['aval', 'Preços']] };
 
   /* ---------- blocos ---------- */
   function resumo(d, view) {
@@ -139,71 +223,91 @@
       var b = el('div', 'cp-bub'); b.appendChild(ring(p, K.ic, 88));
       var t = el('div', 'cp-bub-t'); t.appendChild(el('span', 'cp-who', 'Consumidor' + (i === 0 ? ' · ' + d.n + ' respostas' : '')));
       t.appendChild(el('p', null, d.k[k][0] + ' de ' + d.k[k][1] + ' ' + K.t + '.')); b.appendChild(t);
+      var tgt = null; (IRPARA[k] || []).forEach(function (o) { if (!tgt && (d.g[o[0]] || (o[0] === 'aval' && d.si))) tgt = o; });
+      if (tgt) {
+        b.classList.add('go'); b.tabIndex = 0; b.setAttribute('role', 'button'); b.setAttribute('aria-label', p + '% ' + K.t + '. Ver no gráfico.');
+        t.appendChild(el('span', 'd-go', 'Ver no gráfico ↓'));
+        (function (tg) { var go = function () { goTo(tg[0], tg[1]); }; b.addEventListener('click', go); b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); })(tgt);
+      }
       row.appendChild(av); row.appendChild(b); box.appendChild(row); i++;
     });
     s.appendChild(box); return s;
   }
+  function barras(c, items, base, o) {
+    o = o || {};
+    var box = el('div', 'cp-box'), rows = [], det = o.det || detailBox(c, HINT);
+    items.forEach(function (it, i) {
+      var r = el('div', 'cp-ch'), m = el('div', 'cp-ch-m'), h = el('div', 'cp-ch-h'), vb = el('b');
+      if (o.icon) { var ib = el('span', 'cp-ch-i'); ib.appendChild(icon(o.icon(it[0]), 18)); r.appendChild(ib); }
+      h.appendChild(el('span', null, it[0])); h.appendChild(vb);
+      var tr = el('div', 'cp-tr'), f = el('i'); tr.appendChild(f); m.appendChild(h); m.appendChild(tr); r.appendChild(m); box.appendChild(r); rows.push(r);
+      function paint() { vb.textContent = val(it[1], base); r.setAttribute('aria-label', it[0] + ': ' + val(it[1], base)); }
+      paint(); updaters.push(paint);
+      var w = it[1] / base * 100; if (calm) f.style.width = w + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = w + '%'; }); });
+      var long = function () { return hit(it, base) + ' · ' + rk(items, i) + 'º de ' + items.length; };
+      wire({ box: box, node: r, title: it[0], body: long, detail: det, detailText: function () { return it[0] + ': ' + long() + '.'; } });
+    });
+    c.appendChild(box); if (!o.det) c.appendChild(det.node);
+    if (o.key) reg[o.key] = { card: c, rows: rows, items: items };
+    return box;
+  }
   function pagamento(items, base) {
     var c = card('Como o consumidor paga', 'Cada pessoa pode marcar mais de uma forma. Quanto maior o círculo, mais gente usa.');
-    var row = el('div', 'cp-bubbles'), max = items[0][1];
-    items.slice(0, 5).forEach(function (it, i) {
-      var p = pct(it[1], base), size = 56 + Math.round(it[1] / max * 56);
-      var w = el('div', 'cp-pay'), b = el('div', 'cp-pay-b' + (i < 2 ? ' top' : ''));
-      b.style.width = size + 'px'; b.style.height = size + 'px'; b.appendChild(icon(iconPay(it[0]), 22)); b.appendChild(el('b', null, p + '%'));
-      b.setAttribute('title', it[0] + ': ' + it[1] + ' de ' + base + ' pessoas');
-      w.appendChild(b); w.appendChild(el('span', null, it[0])); row.appendChild(w);
+    var det = detailBox(c, HINT), row = el('div', 'cp-bubbles'), max = items[0][1], rows = [], top5 = items.slice(0, 5);
+    top5.forEach(function (it, i) {
+      var size = 56 + Math.round(it[1] / max * 56), w = el('div', 'cp-pay'), b = el('div', 'cp-pay-b' + (i < 2 ? ' top' : '')), vb = el('b');
+      b.style.width = size + 'px'; b.style.height = size + 'px'; b.appendChild(icon(iconPay(it[0]), 22)); b.appendChild(vb);
+      function paint() { vb.textContent = val(it[1], base); w.setAttribute('aria-label', it[0] + ': ' + val(it[1], base)); }
+      paint(); updaters.push(paint);
+      w.appendChild(b); w.appendChild(el('span', null, it[0])); row.appendChild(w); rows.push(w);
+      var long = function () { return hit(it, base) + ' · ' + rk(top5, i) + 'º de ' + top5.length; };
+      wire({ box: row, node: w, title: it[0], body: long, detail: det, detailText: function () { return it[0] + ': ' + long() + '.'; } });
     });
-    c.appendChild(row); return c;
+    c.appendChild(row); c.appendChild(det.node); reg.pagto = { card: c, rows: rows, items: top5 };
+    return c;
   }
   function canais(items, base) {
-    var c = card('Onde descobre ofertas', 'Canais mais citados pelos consumidores.'), max = items[0][1];
-    items.forEach(function (it) {
-      var r = el('div', 'cp-ch'), ib = el('span', 'cp-ch-i'); ib.appendChild(icon(iconCanal(it[0]), 18));
-      var m = el('div', 'cp-ch-m'), h = el('div', 'cp-ch-h'); h.appendChild(el('span', null, it[0])); h.appendChild(el('b', null, pct(it[1], base) + '%'));
-      var tr = el('div', 'cp-tr'), f = el('i'); tr.appendChild(f); m.appendChild(h); m.appendChild(tr); r.appendChild(ib); r.appendChild(m); c.appendChild(r);
-      var w = it[1] / base * 100; if (calm) f.style.width = w + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = w + '%'; }); });
-    });
-    return c;
+    var c = card('Onde descobre ofertas', 'Canais mais citados pelos consumidores.');
+    barras(c, items, base, { icon: iconCanal, key: 'canais' }); return c;
   }
   function colunas(title, sub, items, base, cfg) {
     cfg = cfg || {};
-    var c = card(title, sub, 'cp-gasto'), neutro = cfg.neutro || /^$/, top = -1;
+    var c = card(title, sub, 'cp-gasto'), det = detailBox(c, HINT), neutro = cfg.neutro || /^$/, top = -1, rows = [];
     var max = Math.max.apply(null, items.map(function (x) { return x[1]; }));
     items.forEach(function (x, i) { if (!neutro.test(x[0]) && (top < 0 || x[1] > items[top][1])) top = i; });
-    var chart = el('div', 'cp-cols'); chart.setAttribute('role', 'list');
+    var chart = el('div', 'cp-cols'); chart.setAttribute('role', 'group'); chart.setAttribute('aria-label', title);
     items.forEach(function (it, i) {
-      var p = pct(it[1], base), tone = cfg.tons ? cfg.tons[i] : '';
+      var tone = cfg.tons ? cfg.tons[i] : '';
       var col = el('div', 'cp-col' + (neutro.test(it[0]) ? ' none' : '') + (!cfg.tons && i === top ? ' top' : '') + (tone ? ' ' + tone : ''));
-      col.setAttribute('role', 'listitem'); col.setAttribute('aria-label', it[0] + ': ' + it[1] + ' de ' + base + ' pessoas (' + p + '%)');
-      var v = el('div', 'cp-col-v'); v.appendChild(el('b', null, p + '%')); v.appendChild(el('span', null, it[1] + (it[1] === 1 ? ' pessoa' : ' pessoas')));
-      var area = el('div', 'cp-col-a'), bar = el('i'); area.appendChild(bar);
+      var v = el('div', 'cp-col-v'), vb = el('b'), sp = el('span'); v.appendChild(vb); v.appendChild(sp);
+      function paint() {
+        vb.textContent = val(it[1], base); sp.textContent = unit === '%' ? plural(it[1], 'pessoa', 'pessoas') : pct(it[1], base) + '%';
+        col.setAttribute('aria-label', it[0] + ': ' + hit(it, base));
+      }
+      paint(); updaters.push(paint);
+      /* o número fica dentro do invólucro da barra e sobe junto com ela */
+      var area = el('div', 'cp-col-a'), bw = el('div', 'cp-col-bw'), bar = el('i'); bw.appendChild(v); bw.appendChild(bar); area.appendChild(bw);
       var h = Math.max(it[1] / max * 100, 4);
-      if (calm) bar.style.height = h + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { bar.style.height = h + '%'; }); });
-      col.appendChild(v); col.appendChild(area); col.appendChild(el('span', 'cp-col-l', it[0])); chart.appendChild(col);
+      if (calm) bw.style.height = h + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { bw.style.height = h + '%'; }); });
+      col.appendChild(area); col.appendChild(el('span', 'cp-col-l', it[0])); chart.appendChild(col); rows.push(col);
+      wire({ box: chart, node: col, title: it[0], body: function () { return hit(it, base); }, detail: det, detailText: function () { return it[0] + ': ' + hit(it, base) + '.'; } });
     });
-    c.appendChild(chart);
+    c.appendChild(chart); c.appendChild(det.node);
     if (cfg.rodape) { var r = cfg.rodape(items, base); if (r) c.appendChild(el('p', 'cp-gasto-n', r)); }
+    if (cfg.key) reg[cfg.key] = { card: c, rows: rows, items: items };
     return c;
   }
   function gasto(items, base) {
     return colunas('Quanto gastou nos últimos 12 meses', 'Faixas de gasto em compras do segmento. A altura de cada coluna mostra a parte dos consumidores.', items, base, {
-      neutro: /não/i,
+      neutro: /não/i, key: 'gasto',
       rodape: function (it, b) {
         var nao = it.filter(function (x) { return /não/i.test(x[0]); })[0], r = it.filter(function (x) { return !/não/i.test(x[0]); }).sort(function (p, q) { return q[1] - p[1]; })[0];
         return nao ? pct(nao[1], b) + '% não compraram nesse período; entre os que compraram, a faixa mais comum foi ' + (r ? r[0] : '—') + '.' : null;
       }
     });
   }
-  function hbars(title, sub, items, base, iconFn) {
-    var c = card(title, sub);
-    items.forEach(function (it) {
-      var r = el('div', 'cp-ch'), m = el('div', 'cp-ch-m'), h = el('div', 'cp-ch-h');
-      if (iconFn) { var ib = el('span', 'cp-ch-i'); ib.appendChild(icon(iconFn(it[0]), 18)); r.appendChild(ib); }
-      h.appendChild(el('span', null, it[0])); h.appendChild(el('b', null, pct(it[1], base) + '%'));
-      var tr = el('div', 'cp-tr'), f = el('i'); tr.appendChild(f); m.appendChild(h); m.appendChild(tr); r.appendChild(m); c.appendChild(r);
-      var w = it[1] / base * 100; if (calm) f.style.width = w + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = w + '%'; }); });
-    });
-    return c;
+  function hbars(title, sub, items, base, iconFn, key) {
+    var c = card(title, sub); barras(c, items, base, { icon: iconFn, key: key }); return c;
   }
   function iconDec(l) {
     l = l.toLowerCase();
@@ -211,26 +315,28 @@
     if (l.indexOf('variedade') > -1) return 'bag'; return 'store';
   }
   function compra(d) {
-    var items = d.g.compra, base = d.gb.compra;
-    var c = card('Onde o consumidor compra', 'Cada pessoa pode marcar mais de um lugar.', 'cp-compra');
-    var row = el('div', 'cp-rings');
-    items.forEach(function (it, i) {
-      var w = el('div', 'cp-ring-i'); w.style.setProperty('--tone', i === 0 ? 'var(--green-2)' : '#B8860B');
-      w.appendChild(ring(pct(it[1], base), i === 0 ? 'store' : 'globe', 96)); w.appendChild(el('span', null, it[0])); row.appendChild(w);
+    /* só os lugares mais citados: 10% ou mais dos consumidores, no máximo 5 */
+    var base = d.gb.compra, todos = d.g.compra, items = todos.filter(function (x) { return pct(x[1], base) >= 10; }).slice(0, 5);
+    if (!items.length) items = todos.slice(0, 1);
+    var c = card('Onde o consumidor compra', 'Cada pessoa pode marcar mais de um lugar. Aparecem os lugares citados por 10% ou mais dos consumidores.', 'cp-compra');
+    var det = detailBox(c, HINT), row = el('div', 'cp-rings'), rows = [];
+    items.forEach(function (it) {
+      var fisico = /lojas físicas|supermercad|mercadinh|feira|mercados? municipa/i.test(it[0]), p = pct(it[1], base);
+      var w = el('div', 'cp-ring-i'); w.style.setProperty('--tone', fisico ? 'var(--st-ok)' : 'var(--st-warn)');
+      var rg = ring(p, fisico ? 'store' : 'globe', 96); w.appendChild(rg); w.appendChild(el('span', null, it[0])); row.appendChild(w); rows.push(w);
+      updaters.push(function () { rg._n.dataset.fix = '1'; rg._n.textContent = unit === '%' ? pct(it[1], base) + '%' : String(it[1]); w.setAttribute('aria-label', it[0] + ': ' + val(it[1], base)); });
+      var long = function () { return hit(it, base) + ' · ' + rk(todos, todos.indexOf(it)) + 'º de ' + todos.length; };
+      wire({ box: row, node: w, title: it[0], body: long, detail: det, detailText: function () { return it[0] + ': ' + long() + '.'; } });
     });
-    c.appendChild(row);
-    if (d.g.itens && d.g.itens.length) { c.appendChild(el('p', 'cp-mini', 'O que mais compram')); d.g.itens.forEach(function (it) {
-      var r = el('div', 'cp-ch'), m = el('div', 'cp-ch-m'), h = el('div', 'cp-ch-h'); h.appendChild(el('span', null, it[0])); h.appendChild(el('b', null, pct(it[1], d.gb.itens) + '%'));
-      var tr = el('div', 'cp-tr'), f = el('i'); tr.appendChild(f); m.appendChild(h); m.appendChild(tr); r.appendChild(m); c.appendChild(r);
-      var w = it[1] / d.gb.itens * 100; if (calm) f.style.width = w + '%'; else requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.width = w + '%'; }); });
-    }); }
+    c.appendChild(row); c.appendChild(det.node); reg.compra = { card: c, rows: rows, items: items };
+    if (d.g.itens && d.g.itens.length) { c.appendChild(el('p', 'cp-mini', 'O que mais compram')); barras(c, d.g.itens, d.gb.itens, { key: 'itens' }); }
     else if (d.itensVarios) c.appendChild(el('p', 'cp-mini', 'Os itens mais comprados mudam em cada segmento. Veja o painel de cada um.'));
     return c;
   }
   function avaliacao(d) {
     var cinco = !!d.g.aval, rows = cinco ? d.g.aval : d.si;
     var c = card('Como avalia o comércio local', cinco ? 'Saldo = satisfeitos menos insatisfeitos, em pontos percentuais. A barra mostra todas as respostas.' : 'Saldo = satisfeitos menos insatisfeitos, em pontos percentuais. A barra mostra satisfeitos, insatisfeitos e os demais.');
-    var g = el('div', 'cp-sat');
+    var g = el('div', 'cp-sat'), det = detailBox(c, HINT), linhas = [];
     rows.forEach(function (a) {
       var v = a[1], sat, ins, t;
       if (cinco) { t = v.reduce(function (s, x) { return s + x; }, 0); sat = v[3] + v[4]; ins = v[0] + v[1]; } else { sat = v[0]; ins = v[1]; t = v[2]; }
@@ -242,14 +348,18 @@
       var st = el('div', 'cp-stack');
       if (cinco) v.forEach(function (x, i) { if (!x) return; var sg = el('i', 's' + (i + 1)); sg.style.flexGrow = x; sg.setAttribute('title', NIV[i] + ': ' + x + ' (' + pct(x, t) + '%)'); st.appendChild(sg); });
       else [[ins, 's1', 'Insatisfeitos'], [t - sat - ins, 's3', 'Neutros ou sem opinião'], [sat, 's4', 'Satisfeitos']].forEach(function (x) { if (x[0] > 0) { var sg = el('i', x[1]); sg.style.flexGrow = x[0]; sg.setAttribute('title', x[2] + ': ' + x[0] + ' (' + pct(x[0], t) + '%)'); st.appendChild(sg); } });
-      b.appendChild(st); g.appendChild(b);
+      b.appendChild(st); g.appendChild(b); linhas.push(b);
+      var sinal = (saldo > 0 ? '+' : saldo < 0 ? '−' : '') + Math.abs(saldo);
+      var corpo = function () { return sat + ' satisfeitos (' + pct(sat, t) + '%), ' + ins + ' insatisfeitos (' + pct(ins, t) + '%) e ' + (t - sat - ins) + ' neutros ou sem opinião, de ' + t + ' pessoas. Saldo: ' + sinal + ' pontos.'; };
+      b.setAttribute('aria-label', a[0] + ': ' + corpo());
+      wire({ box: g, node: b, title: a[0], body: corpo, detail: det, detailText: function () { return a[0] + ': ' + corpo(); } });
     });
     c.appendChild(g);
     var lg = el('div', 'd-leg cp-leg');
     (cinco ? NIV.map(function (n, i) { return [n, i + 1]; }) : [['Insatisfeitos', 1], ['Neutros ou sem opinião', 3], ['Satisfeitos', 4]]).forEach(function (x) {
       var it = el('span', 'cp-leg-i'); it.appendChild(el('i', 's' + x[1])); it.appendChild(document.createTextNode(x[0])); lg.appendChild(it);
     });
-    c.appendChild(lg); return c;
+    c.appendChild(lg); c.appendChild(det.node); reg.aval = { card: c, rows: linhas, items: rows }; return c;
   }
   function notas(d) {
     var l = d.notas;
@@ -271,24 +381,25 @@
     var a = el('a', 'btn btn-primary btn-sm', 'Participar da pesquisa →'); a.href = 'index.html#participe'; c.appendChild(a); return c;
   }
   function montar(view) {
-    root.textContent = ''; var d = obter(view);
+    root.textContent = ''; updaters = []; reg = {}; hideTip(); var d = obter(view);
     if (!d) { root.appendChild(vazio(view)); return; }
     root.appendChild(resumo(d, view)); root.appendChild(conversa(d));
+    root.appendChild(unitToggle());
     var G = d.g, B = d.gb;
     var quem = [];
-    if (G.origem) quem.push(hbars('De onde vêm', 'Local de residência dos respondentes.', G.origem, B.origem));
-    if (G.faixa) quem.push(colunas('Faixa etária', 'Idade dos respondentes.', G.faixa, B.faixa));
-    if (G.renda) quem.push(colunas('Renda familiar mensal', 'Em salários mínimos (SM) por mês.', G.renda, B.renda, { neutro: /não informou/i, rodape: function (it, b) {
+    if (G.origem) quem.push(hbars('De onde vêm', 'Local de residência dos respondentes.', G.origem, B.origem, null, 'origem'));
+    if (G.faixa) quem.push(colunas('Faixa etária', 'Idade dos respondentes.', G.faixa, B.faixa, { key: 'faixa' }));
+    if (G.renda) quem.push(colunas('Renda familiar mensal', 'Em salários mínimos (SM) por mês.', G.renda, B.renda, { key: 'renda', neutro: /não informou/i, rodape: function (it, b) {
       var ate4 = it.filter(function (x) { return /^(até 1 sm|1 a 2 sm|2 a 4 sm)$/i.test(x[0]); }).reduce(function (s, x) { return s + x[1]; }, 0);
       return ate4 ? pct(ate4, b) + '% das famílias têm renda de até 4 salários mínimos.' : null; } }));
     if (quem.length) { var sq = sec('Quem respondeu'), gq = el('div', 'cp-g3'); quem.forEach(function (x) { gq.appendChild(x); }); sq.appendChild(gq); root.appendChild(sq); }
     var s2 = sec('Compra, pagamento e ofertas'), grid = el('div', 'd-grid');
     if (G.compra) grid.appendChild(compra(d));
-    if (G.decisao) grid.appendChild(hbars('O que pesa na escolha da loja', 'Cada pessoa pode marcar mais de um fator.', G.decisao, B.decisao, iconDec));
+    if (G.decisao) grid.appendChild(hbars('O que pesa na escolha da loja', 'Cada pessoa pode marcar mais de um fator.', G.decisao, B.decisao, iconDec, 'decisao'));
     if (G.pagto) grid.appendChild(pagamento(G.pagto, B.pagto));
-    if (G.impacto) grid.appendChild(colunas('Falta de parcelamento ou crédito', 'Já deixou de comprar ou adiou uma compra por esse motivo?', G.impacto, B.impacto, { tons: ['ok', 'bad', 'bad2'],
+    if (G.impacto) grid.appendChild(colunas('Falta de parcelamento ou crédito', 'Já deixou de comprar ou adiou uma compra por esse motivo?', G.impacto, B.impacto, { key: 'impacto', tons: ['ok', 'bad', 'bad2', 'warn'],
       rodape: function (it, b) { var s = it.slice(1).reduce(function (a, x) { return a + x[1]; }, 0); return pct(s, b) + '% já adiaram ou desistiram de comprar.'; } }));
-    if (G.precos) grid.appendChild(colunas('Preços nos últimos 6 meses', 'Como o consumidor sentiu a variação dos preços.', G.precos, B.precos, { tons: ['warn', 'ok', 'bad'] }));
+    if (G.precos) grid.appendChild(colunas('Preços nos últimos 6 meses', 'Como o consumidor sentiu a variação dos preços.', G.precos, B.precos, { key: 'precos', tons: ['warn', 'ok', 'bad', 'bad2'] }));
     if (G.canais) grid.appendChild(canais(G.canais, B.canais));
     if (G.gasto) grid.appendChild(gasto(G.gasto, B.gasto));
     var n = notas(d); if (n) { n.classList.add('cp-notes'); grid.appendChild(n); }
